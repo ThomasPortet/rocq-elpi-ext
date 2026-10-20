@@ -14,6 +14,114 @@ collect KnownOps IgnOps (app [_ | Args]) AccI AccO :-
 
 collect _ _ _ A A.
 
+
+% Known Operators, Ignored Operators, Term whose level we're determining -> level
+func naive_level list term, list term, term  -> int.
+
+naive_level  KnownOps IgnOps (app [Op | Args]) N :-
+    std.mem! {std.append KnownOps IgnOps} Op,!,
+    std.map Args (X\ naive_level KnownOps IgnOps X) Ns,
+    std.fold Ns 0 (std.max) N.
+
+
+naive_level  KnownOps IgnOps (app [_ | Args]) N :- !,
+    std.map Args (X\ naive_level KnownOps IgnOps X) Ns,
+    std.fold Ns 0 (std.max) N1,
+    N is N1 + 1.
+
+naive_level _ _ _ 0.
+
+% IDEE ALGORITHME LEVEL : 
+% 1. Première étape : on calcule une liste de liste LL de sous-termes par
+%    niveau, avec le premiere élément étant les sous-termes de niveau 0,
+%    le deuxième élément étant les sous-termes de niveau 1, etc.
+% 2. Ensuite, on parcoure LL (L1|Reste) de la façon suivante : 
+%    on prend le premier élément L1 de LL et on essaye de
+%    ring_simplify tous les éléments de L1, ensuite, on remplace ces 
+%    éléments dans le Reste
+% 3. Quand la liste LL est vide, on a terminé.
+
+% Remarque : ça a l'air d'ếtre un algorithme efficace, si on fait attention de % ne pas propager les réécritures des sous-termes qui n'ont pas changés.
+% La partie difficile est de retrouver (book-keeping) où les sous-termes 
+% simplifiés doivent être remplacés dans le Reste.
+
+
+%step 1 func :
+% Known Operators, Ignored Operators, Term we're scanning, Accumulator list -> List of lists of terms at each level, Level
+
+func collect_levels list term, list term, term, (list (list term)) -> list (list term), int.
+
+collect_levels KnownOps IgnOps ((app[Op | Args]) as T)  Ls Ls'' N  :-
+    std.mem! KnownOps Op,!,
+    collect_level_args KnownOps IgnOps Args  Ls Ls' N,
+    insert_at_level N T Ls' Ls''.
+
+collect_levels _ IgnOps (app[Op | _])  Ls Ls 0  :-
+    std.mem! IgnOps Op,!.
+
+collect_levels KnownOps IgnOps ((app[_ | Args]) as T)  Ls Ls'' N  :- !,
+    std.filter Args (has_type_R) ArgsR,
+    collect_level_args KnownOps IgnOps ArgsR  Ls Ls' N1,
+    N is N1 + 1,
+    insert_at_level N T Ls' Ls''.
+
+collect_levels _ _ T L L' 0 :- 
+    insert_at_level 0 T L L'.
+
+% Known Operators, Ignored Operators, Arguments we're scanning, Accumulator list -> List of lists of terms at each level, Level
+
+func collect_level_args list term, list term, list term, (list (list term)) -> list (list term), int.
+
+collect_level_args _ _ [] Ls Ls 0 :- !.
+
+collect_level_args KnownOps IgnOps [Arg1 | Args] Ls LsA NA :-
+    collect_levels KnownOps IgnOps Arg1 Ls Ls1 N1,
+    collect_level_args KnownOps IgnOps Args Ls1 LsA NAs,
+    std.max N1 NAs NA
+    .
+
+% Level we want to insert at, Term to be inserted, List of levels ->
+% resulting List of levels
+func insert_at_level int, term, list (list term) -> list (list term).
+
+insert_at_level 0 T [] [[T]] :- !.
+
+insert_at_level 0 T [L0|Ls] [L0|Ls] :- 
+    std.mem! L0 T,!.
+
+insert_at_level 0 T [L0|Ls] [[T|L0]|Ls] :- !.
+
+insert_at_level N T [L0 | Ls] [L0|Ls'] :- !,
+    N1 is N - 1,
+    insert_at_level N1 T Ls Ls'.
+insert_at_level N T [] [[]|Ls'] :-
+    N1 is N - 1,
+    insert_at_level N1 T [] Ls'.
+
+func traverse list (list term), term -> term.
+    
+traverse [] T T. 
+
+traverse [L0| Ls] T T'' :-
+    simplify L0 Ls T Ls' T',
+    traverse Ls' T' T''.
+
+func simplify list term, list (list term), term -> list (list term), term.
+simplify [] L T L T.
+simplify [T1|L0] Ls T Ls'' T'' :-
+    simplify_term T1 Ls T Ls' T' ok, !,
+    simplify L0 Ls' T' Ls'' T''.
+
+simplify [_|L0] Ls T Ls' T' :-
+    simplify L0 Ls T Ls' T'.
+
+func simplify_term term, list (list term), term -> list (list term), term, diagnostic.
+% simplify_term T0 L T L' T' ok:-
+%     ring_simplify T0 T0' ok,
+%     rewrite (T0= T0') L L' T T'.
+% simplify_term T0 L T L' T' notok :-
+%     ring_simplify T0 T0' notok.
+
 func has_type_R term.
 
 has_type_R T :-

@@ -184,6 +184,28 @@ $x+\cos(2x)=\cos(x+x)+x$, the collected list is just $[x]$; once $x+x$ has
 been rewritten into $2x$, both sides contain the same atom $\cos(2x)$, are
 normalized to the same expression, and the goal is proved.
 
+If normalization is canonical, the loop terminates, by an argument on the
+nesting of function applications. Let us call stratum~1 the expressions
+without function applications, and stratum~$n$ the expressions with function
+applications whose arguments are all in strata $1$ to~$n-1$. After $n$ calls
+of \texttt{ring\_simplify} on all the expressions of the goal, all the
+expressions of strata at most~$n$ are normalized and stable; since a goal has
+finitely many strata, the loop terminates. For instance, the goal
+\[
+  \cos(\cos(x+z)+\cos(y+t))=\cos(\cos(t+y)+\cos(z+x))
+\]
+has three strata. The first call rewrites $t+y$ and $z+x$ into $y+t$ and
+$x+z$, but the right-hand side becomes $\cos(\cos(y+t)+\cos(x+z))$: during
+this call, its atoms $\cos(t+y)$ and $\cos(z+x)$ were still different from
+those of the left-hand side, so the two sums were ordered independently. The
+second call puts them in the same order, and the goal is closed. However,
+compound atoms are not in the fixed list: their numbering can change between
+calls, so an expression that is already normalized can be rewritten once
+more. The argument is therefore not a proof of termination for the current
+implementation. In all our tests, the loop stopped, and the goal changed in
+at most as many calls as it has strata. We come back to this point in the
+conclusion.
+
 \section{The limits of \texttt{field\_simplify}}\label{sec:field-limits}
 An analogous approach does not work for \texttt{field\_simplify}, which does not produce a canonical representation of the input expression.
 Consider the arguments of the logarithms in our running example:
@@ -683,7 +705,12 @@ equal, and thus make further simplification possible in the enclosing
 expression. Before each round, the loop tries to close the goal by
 reflexivity. It stops when the goal is closed or when the main goal no longer
 changes. Side goals are excluded from this comparison, because each round adds
-new ones. We have no proof that the loop terminates. On the running example,
+new ones. Section~\ref{sec:deep-ring} discusses the termination of this loop
+for \texttt{deep\_ring}. For \texttt{deep\_field}, the argument requires in
+addition that the normalization based on the gcd be canonical, which we do
+not prove; moreover, \texttt{deep\_field} does not pass the list of variables
+to \texttt{field\_simplify'}, so even the numbering of variables can change
+between rounds. On the running example,
 \texttt{deep\_field} proves the main goal and leaves only the side goals
 $2\pi\neq0$ and $\pi^2+\pi^2\neq0$, which \texttt{nra} proves from the
 positivity of $\pi$.
@@ -820,6 +847,12 @@ application before the enclosing expression, should achieve this: it would
 process nested expressions from the inside out, in a single pass. This could also
 reduce unnecessary computation and the number of generated side conditions,
 but its effectiveness must be evaluated experimentally.
+
+The termination argument of Section~\ref{sec:deep-ring} would apply to
+\texttt{deep\_ring} if compound atoms were numbered in a fixed order, like
+variables, for instance by passing them to every call of
+\texttt{ring\_simplify}, sorted by stratum and then in a fixed syntactic
+order.
 
 Finally, our method is less general than \texttt{field}, which works in any
 field. The theorem of Section~\ref{sec:extension-lemma} is stated for the

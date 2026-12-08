@@ -58,7 +58,7 @@ The proof assistant should be able to recognize and justify this transformation 
 The difficulty is that the outer function $\log$ is not a field operation. Consequently, the algebraic tactics cannot treat the whole expression as a field expression: for them, the two sides of the equality are two unrelated atoms.
 
 For ring expressions, the existing \texttt{ring\_simplify} tactic can be used to normalize the arguments of such functions in place (Section~\ref{sec:deep-ring}).
-However, the analogous approach does not directly extend to field expressions: on our example, \texttt{field\_simplify} turns the left-hand argument into $\pi/(2\pi^2)$, which is still syntactically different from $1/(2\pi)$ (Section~\ref{sec:field-limits}). This raises the question of how to obtain a suitable representation of field expressions when they occur inside functions that the field normalizer does not handle. Our answer is to remove the common polynomial factors of numerators and denominators, computed by an external program and checked by Rocq, and to apply this normalization recursively inside function applications.
+However, the analogous approach does not directly extend to field expressions: on our example, \texttt{field\_simplify} turns the left-hand argument into $\pi/(2\pi^2)$, which is still syntactically different from $1/(2\pi)$ (Section~\ref{sec:field-limits}). This raises the question of how to obtain a suitable representation of field expressions when they occur inside functions that the field normalizer does not handle. Our answer is to remove the common polynomial factors of numerators and denominators, computed by an external program and checked by Rocq, and to apply this normalization to the arguments of function applications, at any depth.
 
 \paragraph{Why not \texttt{f\_equal}?}
 \TODO{check this paragraph}
@@ -66,7 +66,7 @@ One may wonder why it does not suffice to apply the congruence tactic \texttt{f\
 \[
   \cos(x+\cos(x+x))=\cos(\cos(2x)+(1-(1-x))).
 \]
-Here, \texttt{f\_equal} yields $x+\cos(x+x)=\cos(2x)+(1-(1-x))$, which \texttt{ring} cannot prove because $\cos(x+x)$ and $\cos(2x)$ are different atoms, and a second \texttt{f\_equal} yields the unprovable goals $x=\cos(2x)$ and $\cos(x+x)=1-(1-x)$. The equality only becomes provable once $x+x$ has been normalized inside the inner $\cos$, and the enclosing sum has been normalized around it. The tactics we describe perform this normalization recursively, from the innermost function arguments outwards, until the two sides become syntactically equal, so that no congruence step has to be chosen.
+Here, \texttt{f\_equal} yields $x+\cos(x+x)=\cos(2x)+(1-(1-x))$, which \texttt{ring} cannot prove because $\cos(x+x)$ and $\cos(2x)$ are different atoms, and a second \texttt{f\_equal} yields the unprovable goals $x=\cos(2x)$ and $\cos(x+x)=1-(1-x)$. The equality only becomes provable once $x+x$ has been normalized inside the inner $\cos$, and the enclosing sum has been normalized around it. The tactics we describe normalize the two sides of the equality and the arguments of all function applications at once, and repeat this step until the goal no longer changes. On this example, the two sides become syntactically equal, so that no congruence step has to be chosen.
 
 \subsection{Problem statement}\label{sec:problem}
 \TODO{check this whole subsection}
@@ -74,8 +74,7 @@ Let $K$ be a field ($\mathbb{R}$ in our experiments) and let $\mathcal{F}$ be a 
 
 The relation we are interested in also compares the arguments of function applications up to the field laws: let $\approx$ be the smallest congruence on terms (an equivalence relation compatible with the field operations and with the symbols of $\mathcal{F}$) such that $t\approx u$ whenever $[t]=[u]$. If $t\approx u$, then $t=u$ holds in $K$, provided the denominators that occur in $t$ and $u$ are non-zero.
 
-To decide $t\approx u$, we compute normal forms from the innermost function applications outwards: the arguments of each application are first replaced by their normal forms, then the enclosing expression is normalized, its atoms being treated as indeterminates. This requires a normalization that is canonical: for a fixed order on the atoms, two terms that denote the same rational function must receive syntactically equal normal forms. For polynomials, ring normalization has this property (Section~\ref{sec:deep-ring}). For fractions, normalizing the numerator and the denominator separately is not enough, since $p/q$ and $(rp)/(rq)$ denote the same rational function for every non-zero polynomial $r$: common factors must also be removed, which requires computing polynomial greatest common divisors (Sections~\ref{sec:field-limits} and~\ref{sec:oracle}).
-\TODO{check: Section 5.4 only says we believe that the new tactic performs field normalization; we do not claim here that our normal form for fractions is canonical}
+Our tactics try to establish $t\approx u$ by normalization. They normalize the two sides of the equality and the arguments of all the function applications that occur in them, at any depth, atoms being treated as indeterminates, and they repeat this step until the goal no longer changes; the equality is proved when the two sides have become syntactically equal. Every rewriting step is checked by Rocq, so this procedure is sound. What makes it complete is the canonicity of the normalization: for a fixed order on the atoms, two terms that denote the same rational function should receive syntactically equal normal forms. For polynomials, ring normalization has this property (Section~\ref{sec:deep-ring}). For fractions, normalizing the numerator and the denominator separately does not, since $p/q$ and $(rp)/(rq)$ denote the same rational function for every non-zero polynomial $r$: removing the common factor of the numerator and the denominator, computed as a polynomial greatest common divisor, is the missing step (Sections~\ref{sec:field-limits} and~\ref{sec:oracle}). We do not prove that the resulting normal form is canonical.
 
 \section{Reflexive Algebraic Normalization}
 The starting point is the way Rocq's reflexive algebraic tactics normally solve
@@ -88,12 +87,10 @@ construct a proof. This approach is exemplified by the reflective ring tactic of
 \subsection{Ring normalization}
 
 The \texttt{ring} tactic works with integer constants, addition, multiplication, subtraction, and variables. Expressions outside this language are treated as fresh variables during reification. Thus, for an expression such as
-
-$$
+\[
   \pi^2+\pi\mathbin{\times}\pi,
-$$
-
-the constant $\pi$ can be represented by a fresh variable $X$. The tactic then normalizes the resulting polynomial expression. When the normalized expression is reconstructed as a Rocq term, the fresh variable $X$ is replaced by the original expression $\pi$.
+\]
+the constant $\pi$ can be represented by a fresh variable $X$. The tactic then normalizes the polynomial expressions of both sides of the equality and checks, by a computation inside Rocq, that the two normal forms are equal; the normal forms are not converted back into Rocq terms. The variant \texttt{ring\_simplify}, which we use below, does convert the normal form back into a Rocq term, in which the fresh variable $X$ is replaced by the original expression $\pi$, and rewrites the goal with the equality between the input expression and this term.
 
 More generally, the process can be described in three steps:
 \begin{enumerate}
@@ -157,45 +154,45 @@ the simplified arguments, and continue at enclosing levels.
 
 The same idea applies to the polynomial variant of our running example: the argument $\pi^2+\pi\mathbin{\times}\pi$ can be normalized to $2\pi^2$ before the surrounding $\log$ application is considered. The two sides then contain the same function application, so the outer equality can be closed.
 
-This approach works naturally for \texttt{ring} because polynomial normalization provides a canonical representation of the algebraic expression. 
-The recursive strategy described above is implemented by calling
-\texttt{ring\_simplify}, which takes a list of expressions and
-normalizes them, even inside function applications.
+This approach works naturally for \texttt{ring} because polynomial normalization provides a canonical representation of the algebraic expression.
 
+The tactic \texttt{ring\_simplify} is not recursive itself. It takes a list of
+expressions and rewrites each of them into its normal form wherever it occurs
+in the goal, including inside function applications; but function
+applications are atoms for it, and their arguments are normalized only if
+they are themselves in the list. Our tactic therefore collects the two sides
+of the equality and the arguments of all the function applications that are
+not ring operations, at any depth, and passes them all to one call of
+\texttt{ring\_simplify}. This call is repeated until the goal no longer
+changes, because normalizing an argument can make two atoms equal, and thus
+make further simplification possible in the enclosing expression. For
+instance, $\cos(x+x)+\cos(2x)=2\cos(2x)$ first becomes
+$\cos(2x)+\cos(2x)=2\cos(2x)$, and only the second call produces
+$2\cos(2x)=2\cos(2x)$. On the example above, a single call suffices.
 
-One implementation issue arose when reusing \texttt{ring\_simplify}: successive recursive calls could oscillate between two expressions. For instance, one call could rewrite (x+y) as (y+x), while the next would rewrite it back to (x+y). To prevent this, we first collect all variables occurring in the expression and then call \texttt{ring\_simplify} with these variables as explicit arguments, followed by the expressions to normalize. This ensures that recursive calls use a consistent set of variables and prevents such oscillations.
-\TODO{ask Yves for the goal on which the oscillation was observed: we could not reproduce it with the current code, with or without the fixed variable list (deep\_ring on 28 goals with sums, products, Rabs, sqrt, cos/sin; deep\_field on 9 goals)}
+When \texttt{ring\_simplify} receives several expressions, it reifies them
+together and numbers their atoms in the order in which it meets them; this
+numbering determines the order of the monomials in the normal form. The same
+polynomial can therefore be written differently, depending on the other
+expressions of the call: for instance, on the goal $\cos(x+y)\times y=0$, the
+argument $x+y$ is rewritten into $y+x$, because $y$ is met first, while it is
+left unchanged in other goals. Since our tactic calls \texttt{ring\_simplify}
+repeatedly, on expressions that change from one call to the next, a
+polynomial could be written in one way by one call and in another way by the
+next. To avoid this, we make the numbering of variables the same in all
+calls: we first collect the variables occurring in the goal and pass them to
+every call of \texttt{ring\_simplify} as its first arguments, before the
+expressions to normalize. These variables are thus always numbered first, and
+in the same order.
 
-% ---------------------------------------------------------------------------
-% DRAFT, written in Phase 1, to replace the paragraph above in Phase 2 if no
-% oscillation can be shown.  It does not claim an oscillation.  Both examples
-% were checked in Rocq: deep_ring without the variable list turns
-% cos (x + y) * y = 0 into cos (y + x) * y = 0; deep_ring' proves
-% x + cos (2 * x) = cos (x + x) + x, and the collected variable list is [x].
-%
-% When \texttt{ring\_simplify} receives several expressions, it reifies them
-% together and numbers their atoms in the order in which it meets them; this
-% numbering determines the order of the monomials in the normal form.  The
-% same polynomial can therefore be written differently by two calls that see
-% different expressions: for instance, on the goal $\cos(x+y)\times y=0$, the
-% argument $x+y$ is rewritten into $y+x$, because $y$ is met first.  Since the
-% recursive procedure calls \texttt{ring\_simplify} many times on different
-% expressions, we make the atom ordering consistent across calls: we first
-% collect the variables occurring in the goal and pass them to every call of
-% \texttt{ring\_simplify} as its first arguments, before the expressions to
-% normalize.  These variables are thus always numbered first and in the same
-% order, so that the result of each call does not depend on the order in
-% which the expressions happen to be visited.
-%
-% Only variables are collected in this way, not compound atoms such as
-% $\cos(2x)$.  The numbering of compound atoms is not fixed across calls, but
-% it is consistent within one call: both sides of the equality are passed to
-% the same call of \texttt{ring\_simplify}, so an atom that occurs on both
-% sides receives the same number on both sides.  For instance, on
-% $x+\cos(2x)=\cos(x+x)+x$, the collected list is just $[x]$; once $x+x$ has
-% been rewritten into $2x$, both sides contain the same atom $\cos(2x)$, are
-% normalized to the same expression, and the goal is proved.
-% ---------------------------------------------------------------------------
+Only variables are collected in this way, not compound atoms such as
+$\cos(2x)$. The numbering of compound atoms is not fixed across calls, but it
+is consistent within one call: both sides of the equality are passed to the
+same call of \texttt{ring\_simplify}, so an atom that occurs on both sides
+receives the same number on both sides. For instance, on
+$x+\cos(2x)=\cos(x+x)+x$, the collected list is just $[x]$; once $x+x$ has
+been rewritten into $2x$, both sides contain the same atom $\cos(2x)$, are
+normalized to the same expression, and the goal is proved.
 
 \section{The limits of \texttt{field\_simplify}}\label{sec:field-limits}
 An analogous approach does not work for \texttt{field\_simplify}, which does not produce a canonical representation of the input expression.
@@ -249,16 +246,23 @@ following shape:
 \[
  \operatorname{Fnorm} e = r \Longrightarrow
  \operatorname{FEeval}(l,e)=
- \frac{\operatorname{Pphi\_pow}(l,\operatorname{norm}(\operatorname{num}(r)))}
-  {\operatorname{Pphi\_pow}(l,\operatorname{norm}(\operatorname{den}(r)))}.
+ \frac{\varphi_l(\operatorname{norm}(\operatorname{num}(r)))}
+  {\varphi_l(\operatorname{norm}(\operatorname{den}(r)))}.
 \]
+In this statement, \(\varphi_l(P)\), written \texttt{Pphi\_pow} in the Rocq
+sources, is the expression of the field obtained from a polynomial \(P\) in
+normal form by replacing each variable \(X_i\) with the \(i\)-th element of the
+list \(l\), repeated factors being written as powers. It turns normal forms
+back into ordinary Rocq terms: the right-hand side of the theorem is the
+simplified expression that \texttt{field\_simplify} substitutes for its input.
+
 Starting from an expression in the studied field, for instance the left-hand argument \(\pi/(\pi^2+\pi^2)\) of our running example, the reification produces the expression
 \(e = X_0/(X_0^2+X_0^2)\) and the list of bindings \(l=[\pi]\),
 so that \(\operatorname{FEeval}(l, e)\) computes to the initial expression.  The function \(\operatorname{Fnorm}\) is a gallina-language function that computes a fraction of ring expressions, together with a collection of expressions that should all be non zero.  The name \(\operatorname{Fnorm}\) is poorly chosen, because this function does not compute a normal form, it only ensures that the expression now has the shape of a single fraction whose numerator and denominator are both ring expressions (of the kind to be processed by the ring machinery).  The ring expressions are themselves not guaranteed to be in normal form.
 
 On our example, \(e\) is already a single fraction, so that \(r = X_0/(X_0^2+X_0^2)\), together with the condition that \(\pi^2+\pi^2\) should not be 0. For an input expression such as \(\frac{1}{\pi} + \frac{1}{\cos(1)}\), reified as \(e = \frac{1}{X_0} + \frac{1}{X_1}\) with the bindings \([\pi;\cos(1)]\), \(r\) has the shape \(r = \frac{X_1 + X_0}{X_0 X_1}\), together with the conditions that \(\pi\) and \(\cos(1)\) should not be 0.
 
-The next step of processing the formula is to compute the ring normal forms of both parts of the fraction. This is performed by the calls to the \(norm\)
+The next step of processing the formula is to compute the ring normal forms of both parts of the fraction. This is performed by the calls to the \(\operatorname{norm}\)
 function that appear in the right-hand side of the conclusion equality.
 
 The shape of this theorem states clearly that the numerator and the
@@ -277,13 +281,12 @@ theorem with the following shape:
 \begin{array}{l}
  \operatorname{Fnorm} e = r \Longrightarrow\\
   \forall m~\nu~\delta~\gamma,\\
-  m \neq 0 \\
-
+  m \neq 0 \Longrightarrow\\
   m \times \operatorname{norm}(\operatorname{num}(r)) = \nu\gamma \Longrightarrow\\
   m \times \operatorname{norm}(\operatorname{den}(r))= \delta\gamma \Longrightarrow\\
   \operatorname{FEeval}(l,e)=
-  \frac{\displaystyle{\operatorname{Pphi\_pow}(l, \nu)}}
-       {\displaystyle{\operatorname{Pphi\_pow}(l, \delta)}}.
+  \frac{\displaystyle{\varphi_l(\nu)}}
+       {\displaystyle{\varphi_l(\delta)}}.
 \end{array}
 \]
 
@@ -295,8 +298,14 @@ in normal form.  This theorem is a direct consequence of the previous one, but i
 if these factors are included in the \(\gamma\) polynomial.
 
 The four values \(m\), \(\nu\), \(\delta\), and \(\gamma\) have to be produced for
-this theorem to be applied, and this is where an external
-computation, which we will call an oracle in the rest of this paper, is needed.
+this theorem to be applied, and this is where an external computation is
+needed. We call this computation an \emph{oracle}. The word should not
+suggest a black box: the oracle is an ordinary program, described in
+Section~\ref{sec:oracle-impl}. What matters is that Rocq does not trust it:
+its answer is only used to instantiate the theorem, whose hypotheses, in
+particular the factorization identities, are then proved in Rocq. An
+incorrect answer can therefore make the tactic fail, but it cannot lead to an
+incorrect proof.
 
 In practice, we rely on an implementation of a Gröbner basis algorithm to
 compute the greatest common divisor of the two polynomials.  This algorithm
@@ -356,15 +365,14 @@ The common factor is not always as apparent. For the fraction
 \]
 with \(N=4X^2-1\) and \(D=2X^2+5X+2\), the polynomial gcd computation returns
 \[
-  m = 8,
+  m = 4,
   \qquad
-  \gamma=16X+8,
+  \gamma=8X+4,
   \qquad
   \nu=2X-1,
   \qquad
   \delta=X+2,
 \]
-\TODO{the current oracle returns $m=4$ and $\gamma=8X+4$, with the same $\nu$ and $\delta$: update these values?}
 which satisfy the identities~(\ref{eq:factorization-identities}), so that, for any function \(f\),
 \[
   f\left(\frac{4 X^2-1}{2X^2+5X+2}\right)
@@ -372,7 +380,7 @@ which satisfy the identities~(\ref{eq:factorization-identities}), so that, for a
   f\left(\frac{2X-1}{X+2}\right).
 \]
 
-\subsection{Implementation of the oracle}
+\subsection{Implementation of the oracle}\label{sec:oracle-impl}
 The oracle is implemented as an OCaml program, which operates on sequences of
 monomials to represent multivariate polynomials with rational coefficients.
 The data type used in the program has the following shape:

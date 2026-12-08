@@ -280,7 +280,7 @@ Ltac add_ge0s := elpi add_ge0s.
 
 
 Ltac deep_field' :=
-repeat (progress (elpi field_progress) ;  try reflexivity ; (add_ge0s ; try lra)) .
+repeat (try reflexivity; elpi field_progress).
 
 Ltac lra' :=
 add_ge0s; lra .

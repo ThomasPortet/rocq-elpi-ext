@@ -486,12 +486,11 @@ resulting conditional equality, which produces side goals.
 \end{figure}
 
 ELPI is a Prolog-like language for term manipulation
-\cite{DBLP:conf/lpar/DunchevGCT15}. In the Rocq--ELPI plugin
-\cite{DBLP:conf/itp/Tassi19}\TODO{check citation: [Tas19] is about deriving
-  equality tests, while the previous text described it as work on implementing
-  type theory in higher-order constraint logic programming}, Rocq terms are
-ELPI data, which ELPI programs can inspect and build, and ELPI programs can be
-called as tactics from Ltac.
+\cite{DBLP:conf/lpar/DunchevGCT15}. The integration of ELPI with Rocq builds
+on work on implementing type theory in higher-order constraint logic
+programming \cite{GuidiSacerdotiCoenTassi19}. In the Rocq--ELPI plugin
+\cite{Tassi18}, Rocq terms are ELPI data, which ELPI programs can inspect and
+build, and ELPI programs can be called as tactics from Ltac.
 
 \paragraph{Why ELPI?}
 The reification itself does not go through ELPI: it is still performed by
@@ -686,12 +685,11 @@ Both tactics produce the side goals $x+2\neq0$ and $2x^2+5x+2\neq0$.
 \subsection{Deep tactics}\label{sec:deep}
 As a final result, we wish to have a simple tactic with no arguments that
 solves the goals presented in our motivation. The tactic
-\texttt{deep\_field}\footnote{In our development, the iterating ring tactic
-  is called \texttt{deep\_ring'}, and \texttt{deep\_ring} performs a single
-  round. The tactic \texttt{deep\_field} performs a single round, and the
-  loop is \texttt{repeat (elpi field\_progress)}. The measurements of
-  Section~\ref{sec:evaluation} use a single round.
-  \TODO{check names}} collects the two sides of the equality and the
+\texttt{deep\_field}\footnote{In our development, the iterating tactics are
+  called \texttt{deep\_ring'} and \texttt{deep\_field'}, while
+  \texttt{deep\_ring} and \texttt{deep\_field} perform a single round. The
+  measurements of Section~\ref{sec:evaluation} use a single round of
+  \texttt{deep\_field}.} collects the two sides of the equality and the
 arguments of all function applications that are not field operations, at
 any depth, and calls \texttt{field\_simplify'} on all of them at once, as
 \texttt{deep\_ring} does with \texttt{ring\_simplify}
@@ -703,9 +701,13 @@ outside the corresponding languages.
 
 This step is repeated, because simplifying an argument can make two atoms
 equal, and thus make further simplification possible in the enclosing
-expression. The loop stops when the main goal no longer changes. Side goals
-are excluded from this comparison, because each round adds new ones. We have
-no proof that the loop terminates.
+expression. Before each round, the loop tries to close the goal by
+reflexivity. It stops when the goal is closed or when the main goal no longer
+changes. Side goals are excluded from this comparison, because each round adds
+new ones. We have no proof that the loop terminates. On the running example,
+\texttt{deep\_field} proves the main goal and leaves only the side goals
+$2\pi\neq0$ and $\pi^2+\pi^2\neq0$, which \texttt{nra} proves from the
+positivity of $\pi$.
 
 To summarize, our development provides:
 \begin{itemize}
@@ -719,35 +721,28 @@ To summarize, our development provides:
 \end{itemize}
 \section{Quantitative evaluation}\label{sec:evaluation}
 
-To evaluate the computational cost of the approach, we consider a
-family of increasingly nested expressions defined by the following
-recursive functions:
+To evaluate the computational cost of the approach, we consider a family of
+increasingly nested expressions, defined by $r_0(x)=r'_0(x)=x$ and
+\[
+  r_{n+1}(x)=\sin\left(\frac{(2x-2)\,r_n(x)}{2}\right),\qquad
+  r'_{n+1}(x)=\sin\left(\frac{(x^2-1)\,r'_n(x)}{x+1}\right).
+\]
+For each depth $n$, we prove that $r_n(x)=r'_n(x)$ for every real number $x$
+such that $x+1\neq0$. At each level, the arguments of $\sin$ are equal as soon
+as $r_n(x)$ and $r'_n(x)$ are, because $(x^2-1)/(x+1)=x-1=(2x-2)/2$, but the
+numerator and the denominator of the second fraction have the common factor
+$x+1$, which only the gcd computation removes. In Rocq, $r_n$ and $r'_n$ are
+defined as recursive functions. The proof unfolds both definitions, applies
+one round of \texttt{deep\_field}, and finishes with \texttt{reflexivity} and
+\texttt{nra} to get rid of side conditions. The experiment therefore measures
+the cost of simplifying algebraic expressions nested inside successive
+applications of $\sin$.
 
-\begin{lstlisting}[language=Rocq]
-Fixpoint r (n : nat) (x : R) : R :=
-  match n with
-  | O => x
-  | S n' => sin ((2*x - 2)* r n' x /2)
-  end.
-
-Fixpoint r_alt (n : nat) (x : R) : R :=
-  match n with
-  | O => x
-  | S n' => sin ((x^2 - 1) * r_alt n' x / (x + 1))
-  end.
-\end{lstlisting}
-
-For each depth $n$, we prove the following proposition
-\begin{lstlisting}[language=Rocq]
-forall x : R, forall p : x + 1 <> 0,
-  r n x = r_alt n x.
-\end{lstlisting}
-The proof unfolds both recursive definitions, applies
-\texttt{deep\_field}, and finishes with \texttt{reflexivity} and \texttt{nra} to get rid of side conditions.
-The experiment therefore measures the cost of simplifying algebraic
-expressions nested inside successive applications of $\sin$.
-
-The benchmark measures both the tactic execution time and the total wall-clock time. The former is obtained using Rocq's \texttt{Time} command, whereas the latter includes the overhead of processing and compiling the surrounding proof.
+The benchmark measures both the tactic execution time and the total
+wall-clock time. The former is obtained using Rocq's \texttt{Time} command,
+whereas the latter includes the overhead of processing and compiling the
+surrounding proof. The measurements were made on \TODO{CPU, RAM, Rocq
+  version}.
 
 \begin{figure}[htbp]
   \centering
@@ -757,7 +752,8 @@ The benchmark measures both the tactic execution time and the total wall-clock t
 \end{figure}
 We evaluated 13 instances, for $(1 \leq n \leq 13)$, running each instance 10 times and reporting the mean execution time. The mean tactic execution time increased from 0.038 seconds at n=1 to 54.715 seconds at n=13, while the mean wall-clock time increased from 0.499 seconds to 74.090 seconds.
 
-The execution time increases rapidly with the nesting depth. However, the practical relevance of this growth depends on the depths encountered in actual proofs. Undergraduate students are unlikely to encounter formulas with a nesting depth greater than, say, 5, so the cost is acceptable.
+The execution time increases rapidly with the nesting depth: on average, the
+mean tactic time is multiplied by about 1.8 at each additional level. However, the practical relevance of this growth depends on the depths encountered in actual proofs. Undergraduate students are unlikely to encounter formulas with a nesting depth greater than, say, 5, so the cost is acceptable.
 
 
 
@@ -820,24 +816,40 @@ about implementing the algorithm for this need, he nevertheless recommended usin
 
 The current implementation is a proof-of-concept, implemented using the
 simplest form of bridge between Rocq code and the external oracle.  There
-are several directions in which to progress.  The first pass is to
+are several directions in which to progress.  The first one is to
 reconsider all data transformations to reduce the number of intermediate
-steps.  In particular, we think that translating directly the \texttt{Pol} type from
-Rocq into the \texttt{mpoly} type from OCaml and back, without going through the
-\texttt{poly}, \texttt{polyT}, and \texttt{PExpr}, and without needing to execute
-the Rocq-defined \texttt{norm} function.
+steps.  In particular, we think that it is possible to translate the
+\texttt{Pol} type of Rocq directly into the \texttt{mpoly} type of OCaml and
+back, without going through \texttt{poly}, \texttt{polyT}, and
+\texttt{PExpr}, and without executing the Rocq-defined \texttt{norm}
+function.
 
 A second area of progress is to choose carefully the order in which
-sub-expressions are considered for field or ring normalization.  The leading
-idea is that expressions should not be considered for normalization
-if they still contain function calls with subterms that have not been
-normalized yet.  This should lead to a
-procedure that processes nested expressions from
-the inside out. This could also reduce unnecessary computation and the
-number of generated side conditions, but its effectiveness must be
-evaluated experimentally. Measurements of proof success, execution
-time, and generated side conditions would help assess the practical
-benefits of the approach.
+sub-expressions are considered for field or ring normalization.  Our tactics
+do not traverse the expression: each round normalizes all the collected
+sub-expressions in one call, and rounds are repeated until the goal is
+stable. For instance, on
+$\sin(\cos((x^2-1)/(x-1))/\cos(x+1))=\sin(1)$, the first round of
+\texttt{deep\_field} yields $\sin(\cos(x+1)/\cos(x+1))=\sin(1)$: the
+enclosing fraction is normalized while its numerator still contains the
+unreduced inner fraction, and a second round is needed. The leading idea is
+that expressions should not be considered for normalization if they still
+contain function calls with subterms that have not been normalized yet. A
+depth-first traversal, which normalizes the arguments of a function
+application before the enclosing expression, achieves this: it processes
+nested expressions from the inside out, in a single pass. This could also
+reduce unnecessary computation and the number of generated side conditions,
+but its effectiveness must be evaluated experimentally.
+
+Finally, our method is less general than \texttt{field}, which works in any
+field. The theorem of Section~\ref{sec:extension-lemma} is stated for the
+same general field structures as the existing one, but our ELPI code assumes
+integer coefficients, as for the real numbers, and the oracle computes with
+polynomials with rational coefficients. Using the method in another field
+requires adapting these two parts. In a field of non-zero characteristic, the
+integer $m$ returned by the oracle may be zero in the field; the side goal
+$m\neq0$ then cannot be proved, and the expression is left unchanged
+\TODO{check}.
 
 The broader objective is to make algebraic automation behave more
 naturally on mathematical expressions, while preserving the

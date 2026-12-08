@@ -14,3 +14,8 @@ doc/*.elpi
 *.pdf
 *.fls
 *.blg
+
+# Paper revision notes (review content, keep out of the public repo)
+REVISIONS.md
+CHANGES.md
+HOTCRP_COMMENT.md

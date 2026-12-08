@@ -1,4 +1,5 @@
-\documentclass{jflart}
+% For the final version, use: \documentclass[english,final]{jflart}
+\documentclass[english]{jflart}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 
@@ -27,8 +28,7 @@
 \newcommand{\TODO}[1]{{\color{red}\textbf{[TODO: #1]}}}
 \lstset{numbers=left,basicstyle=\small\ttfamily, columns=fullflexible,keepspaces=true, frame=single, breaklines=true, backgroundcolor=\color{gray!7}}
 
-\title{Improving the Tactics \texttt{ring} and \texttt{field}\\
- }
+\title{Improving the Tactics \texttt{ring} and \texttt{field}}
 \author[1]{Thomas Portet}
 \author[2]{Yves Bertot}
 \affil[1]{Université Côte d'Azur, INRIA Sophia Antipolis, France}
@@ -80,7 +80,7 @@ Our tactics try to establish $t\approx u$ by normalization. They normalize the t
 The starting point is the way Rocq's reflexive algebraic tactics normally solve
 equalities. Rather than applying a sequence of rewriting lemmas, the tactic
 reifies the input expression into an internal representation of the relevant
-algebraic structure, computes its normal form, and uses this computation to
+algebraic structure, computes its normal form, and uses this normal form to
 construct a proof. This approach is exemplified by the reflective ring tactic of Grégoire and Mahboubi \cite{gregoire2005proving}.
 
 
@@ -111,43 +111,33 @@ Although the arguments of the two logarithms are polynomial expressions, the com
 The natural way to address this limitation is to apply ring simplification recursively inside function applications. Instead of treating an entire unrecognized function application as an indivisible atom, we first simplify the expressions occurring in its arguments and then reconsider the enclosing expression.
 
 For example,
-
-$$
+\[
   \cos(x+\cos(x+x))
   =
   \cos(\cos(2x)+(1-(1-x))).
-$$
-
+\]
 The relevant subexpressions include
-
-$$
+\[
   x+\cos(x+x),\qquad
   x+x,\qquad
   \cos(2x)+(1-(1-x)),
   \qquad\text{and}\qquad
   2x.
-$$
-
+\]
 The inner expression $x+x$ can first be normalized to $2x$. The enclosing expression can then be reified again, with $\cos(2x)$ as an atom, allowing
-
-$$
+\[
   \cos(2x)+(1-(1-x))
-$$
-
+\]
 to be normalized to
-
-$$
+\[
   x+\cos(2x).
-$$
-
+\]
 The original equality consequently reduces to
-
-$$
+\[
   \cos(x+\cos(2x))
   =
   \cos(x+\cos(2x)).
-$$
-
+\]
 This gives a natural recursive strategy for expressions containing unrecognized
 functions: simplify their arguments, rebuild the function applications from
 the simplified arguments, and continue at enclosing levels.
@@ -258,7 +248,7 @@ simplified expression that \texttt{field\_simplify} substitutes for its input.
 
 Starting from an expression in the studied field, for instance the left-hand argument \(\pi/(\pi^2+\pi^2)\) of our running example, the reification produces the expression
 \(e = X_0/(X_0^2+X_0^2)\) and the list of bindings \(l=[\pi]\),
-so that \(\operatorname{FEeval}(l, e)\) computes to the initial expression.  The function \(\operatorname{Fnorm}\) is a gallina-language function that computes a fraction of ring expressions, together with a collection of expressions that should all be non zero.  The name \(\operatorname{Fnorm}\) is poorly chosen, because this function does not compute a normal form, it only ensures that the expression now has the shape of a single fraction whose numerator and denominator are both ring expressions (of the kind to be processed by the ring machinery).  The ring expressions are themselves not guaranteed to be in normal form.
+so that \(\operatorname{FEeval}(l, e)\) computes to the initial expression.  The function \(\operatorname{Fnorm}\) is a Gallina function that computes a fraction of ring expressions, together with a collection of expressions that should all be non-zero.  The name \(\operatorname{Fnorm}\) is poorly chosen, because this function does not compute a normal form, it only ensures that the expression now has the shape of a single fraction whose numerator and denominator are both ring expressions (of the kind to be processed by the ring machinery).  The ring expressions are themselves not guaranteed to be in normal form.
 
 On our example, \(e\) is already a single fraction, so that \(r = X_0/(X_0^2+X_0^2)\), together with the condition that \(\pi^2+\pi^2\) should not be 0. For an input expression such as \(\frac{1}{\pi} + \frac{1}{\cos(1)}\), reified as \(e = \frac{1}{X_0} + \frac{1}{X_1}\) with the bindings \([\pi;\cos(1)]\), \(r\) has the shape \(r = \frac{X_1 + X_0}{X_0 X_1}\), together with the conditions that \(\pi\) and \(\cos(1)\) should not be 0.
 
@@ -276,7 +266,6 @@ Section~\ref{sec:field-limits}.
 \label{sec:extension-lemma}
 In our extension to the \texttt{field\_simplify} tactic, we instead rely on a
 theorem with the following shape:
-
 \[
 \begin{array}{l}
  \operatorname{Fnorm} e = r \Longrightarrow\\
@@ -291,7 +280,7 @@ theorem with the following shape:
 \]
 
 In what follows, we name \(N\) and \(D\) the numerator
-\(\operatorname{norm}(\operatorname{num}(r))\) and the denominator \break
+\(\operatorname{norm}(\operatorname{num}(r))\) and the denominator
 \(\operatorname{norm}(\operatorname{den}(r))\), respectively.  In this theorem, \(m\)
 is an integer, and \(\nu\), \(\delta\), and \(\gamma\) are polynomials
 in normal form.  This theorem is a direct consequence of the previous one, but it allows the ultimately produced fraction to be cleaned of common polynomial factors,
@@ -303,8 +292,9 @@ needed. We call this computation an \emph{oracle}. The word should not
 suggest a black box: the oracle is an ordinary program, described in
 Section~\ref{sec:oracle-impl}. What matters is that Rocq does not trust it:
 its answer is only used to instantiate the theorem, whose hypotheses, in
-particular the factorization identities, are then proved in Rocq. A wrong or
-incomplete answer can make the tactic fail or simplify less, but can never
+particular the factorization identities, are then proved in Rocq. A wrong
+answer leaves the expression unchanged, and an incomplete one, such as the
+trivial common factor \(\gamma=1\), simplifies it less, but no answer can
 lead to an incorrect proof.
 
 In practice, we rely on an implementation of a Gröbner basis algorithm to
@@ -390,20 +380,9 @@ type mpoly = monomial list
 \end{lstlisting}
 A monomial
 consists of a rational coefficient and a sorted list of pairs $(i,e)$, where
-$i$ is a variable index and $e$ is its exponent:
-
-
-For example, the monomial
-
-$$
-  3X_1^2X_4
-$$
-
-is represented by the coefficient $3$ and the exponent list
-
-$$
-  [(1,2);(4,1)].
-$$
+$i$ is a variable index and $e$ is its exponent. For example, the monomial
+$3X_1^2X_4$ is represented by the coefficient $3$ and the exponent list
+$[(1,2);(4,1)]$.
 Polynomial arithmetic, monomial ordering, reduction, and Buchberger's
 algorithm operate on this sparse representation. Rational coefficients
 are used because the polynomial computations sometimes use division
@@ -427,10 +406,10 @@ to type \texttt{mpoly}.  After computations, results are converted back
 to \texttt{poly}.
 
 We use Gröbner basis computations because it is well known that the
-least common multiplier of two polynomials \(p\) and \(q\) appears naturally
+least common multiple of two polynomials \(p\) and \(q\) appears naturally
 in the Gröbner basis generated for the family \((1 - X_0) p, X_0 q\), if \(X_0\)
 is not used in \(p\) nor in \(q\) and this variable is smaller than all others in the
-order used for the computation.  Once the least common multiplier is obtained,
+order used for the computation.  Once the least common multiple is obtained,
 it is easy to derive the greatest common divisor.
 
 \section{The Rocq--ELPI--OCaml interface}\label{sec:implementation}
@@ -640,9 +619,9 @@ Goals 2 to 4 do not mention the atoms: they are statements about an integer
 and about polynomials with integer coefficients, and goals 3 and 4 compute to
 \texttt{true = true} when the oracle's answer is correct. The tactic
 \texttt{easy} then proves the three of them. If the answer is wrong, one of
-these goals is false, \texttt{easy} fails, and the expression is left
-unchanged. The
-last goal depends on the atoms, here $\pi$, and is left to the user, as with
+these goals is false and \texttt{easy} fails; the tactic of
+\texttt{rocq-stdlib} that called the finishing tactic catches this failure
+and leaves the expression unchanged. The last goal depends on the atoms, here $\pi$, and is left to the user, as with
 \texttt{field\_simplify}.
 
 The finishing tactic is written in Ltac rather than ELPI because it is called
@@ -747,10 +726,11 @@ surrounding proof. The measurements were made on \TODO{CPU, RAM, Rocq
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.8\textwidth]{images/benchmark.png}
-  \caption{Measured execution times as a function of nesting depth $n$.}
+  \caption{Mean tactic time and mean wall-clock time as a function of the
+    nesting depth $n$, on a logarithmic scale.}
   \label{fig:execution-times}
 \end{figure}
-We evaluated 13 instances, for $(1 \leq n \leq 13)$, running each instance 10 times and reporting the mean execution time. The mean tactic execution time increased from 0.038 seconds at n=1 to 54.715 seconds at n=13, while the mean wall-clock time increased from 0.499 seconds to 74.090 seconds.
+We evaluated 13 instances, for $1 \leq n \leq 13$, running each instance 10 times and reporting the mean execution time. The mean tactic execution time increased from 0.038 seconds at $n=1$ to 54.715 seconds at $n=13$, while the mean wall-clock time increased from 0.499 seconds to 74.090 seconds.
 
 The execution time increases rapidly with the nesting depth: on average, the
 mean tactic time is multiplied by about 1.8 at each additional level. However, the practical relevance of this growth depends on the depths encountered in actual proofs. Undergraduate students are unlikely to encounter formulas with a nesting depth greater than, say, 5, so the cost is acceptable.
@@ -814,7 +794,7 @@ It should be noted that a formally verified implementation of Buchberger's
 algorithm was studied by L. Théry \cite{thery2001machine}.  When consulted
 about implementing the algorithm for this need, he nevertheless recommended using an untrusted implementation.
 
-The current implementation is a proof-of-concept, implemented using the
+The current implementation is a proof of concept, implemented using the
 simplest form of bridge between Rocq code and the external oracle.  There
 are several directions in which to progress.  The first one is to
 reconsider all data transformations to reduce the number of intermediate
@@ -835,9 +815,9 @@ enclosing fraction is normalized while its numerator still contains the
 unreduced inner fraction, and a second round is needed. The leading idea is
 that expressions should not be considered for normalization if they still
 contain function calls with subterms that have not been normalized yet. A
-depth-first traversal, which normalizes the arguments of a function
-application before the enclosing expression, achieves this: it processes
-nested expressions from the inside out, in a single pass. This could also
+depth-first traversal, which would normalize the arguments of a function
+application before the enclosing expression, should achieve this: it would
+process nested expressions from the inside out, in a single pass. This could also
 reduce unnecessary computation and the number of generated side conditions,
 but its effectiveness must be evaluated experimentally.
 
@@ -846,10 +826,7 @@ field. The theorem of Section~\ref{sec:extension-lemma} is stated for the
 same general field structures as the existing one, but our ELPI code assumes
 integer coefficients, as for the real numbers, and the oracle computes with
 polynomials with rational coefficients. Using the method in another field
-requires adapting these two parts. In a field of non-zero characteristic, the
-integer $m$ returned by the oracle may be zero in the field; the side goal
-$m\neq0$ then cannot be proved, and the expression is left unchanged
-\TODO{check}.
+requires adapting these two parts.
 
 The broader objective is to make algebraic automation behave more
 naturally on mathematical expressions, while preserving the
@@ -861,7 +838,7 @@ beyond the ring and field fragments.
 \paragraph{Acknowledgements}  The authors would like to thank Laurent Théry,
 Davide Fissore, and Enrico Tassi for numerous suggestions and help on this
 experiment.
-\bibliographystyle{alpha-fr}
+\bibliographystyle{alpha}
 
 \bibliography{references}
 \end{document}

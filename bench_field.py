@@ -201,7 +201,7 @@ def main():
 
     print(f"Summary saved to {summary_path}")
 
-    # Plot mean tactic time for each n.
+    # Plot mean tactic and wall-clock times for each n, on a log scale.
     plotted = [
         row for row in summary_rows
         if row["tactic_mean"] is not None
@@ -213,13 +213,17 @@ def main():
 
             x = [row["n"] for row in plotted]
             y = [row["tactic_mean"] for row in plotted]
+            wall = [row["wall_mean"] for row in plotted]
 
             plt.figure()
-            plt.plot(x, y, marker="o")
+            plt.plot(x, y, marker="o", label="tactic time")
+            plt.plot(x, wall, marker="s", label="wall-clock time")
+            plt.yscale("log")
             plt.xlabel("n")
-            plt.ylabel("Mean tactic time (s)")
+            plt.ylabel("Mean time (s)")
             plt.title("deep_field benchmark")
-            plt.grid(True)
+            plt.grid(True, which="both")
+            plt.legend()
             plt.tight_layout()
             plt.savefig(out / "results.png", dpi=160)
             plt.close()

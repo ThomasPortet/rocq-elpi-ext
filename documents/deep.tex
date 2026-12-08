@@ -160,7 +160,7 @@ The tactic \texttt{ring\_simplify} is not recursive itself. It takes a list of
 expressions and rewrites each of them into its normal form wherever it occurs
 in the goal, including inside function applications; but function
 applications are atoms for it, and their arguments are normalized only if
-they are themselves in the list. Our tactic therefore collects the two sides
+they are themselves in the list. Our tactic \texttt{deep\_ring} therefore collects the two sides
 of the equality and the arguments of all the function applications that are
 not ring operations, at any depth, and passes them all to one call of
 \texttt{ring\_simplify}. This call is repeated until the goal no longer
@@ -303,9 +303,9 @@ needed. We call this computation an \emph{oracle}. The word should not
 suggest a black box: the oracle is an ordinary program, described in
 Section~\ref{sec:oracle-impl}. What matters is that Rocq does not trust it:
 its answer is only used to instantiate the theorem, whose hypotheses, in
-particular the factorization identities, are then proved in Rocq. An
-incorrect answer can therefore make the tactic fail, but it cannot lead to an
-incorrect proof.
+particular the factorization identities, are then proved in Rocq. A wrong or
+incomplete answer can make the tactic fail or simplify less, but can never
+lead to an incorrect proof.
 
 In practice, we rely on an implementation of a Gröbner basis algorithm to
 compute the greatest common divisor of the two polynomials.  This algorithm
@@ -433,300 +433,169 @@ is not used in \(p\) nor in \(q\) and this variable is smaller than all others i
 order used for the computation.  Once the least common multiplier is obtained,
 it is easy to derive the greatest common divisor.
 
-\section{The Rocq--ELPI--OCaml interface}
-\subsection{Experimental setup}
+\section{The Rocq--ELPI--OCaml interface}\label{sec:implementation}
+Figure~\ref{fig:pipeline} summarizes how our variant of
+\texttt{field\_simplify}, called \texttt{field\_simplify'}, processes a
+fraction. The existing machinery of \texttt{field\_simplify} reifies the
+fraction and normalizes its numerator and denominator
+(Section~\ref{sec:oracle}). The two resulting polynomials are sent through
+ELPI to the oracle, written in OCaml, and the oracle's answer comes back the
+same way. The theorem of Section~\ref{sec:extension-lemma} is then
+instantiated with this answer, and the fraction is rewritten with the
+resulting conditional equality, which produces side goals.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    >=Stealth, font=\small,
+    box/.style={draw, rounded corners=2pt, fill=white, align=center,
+      text width=2.3cm, minimum height=1.25cm, inner sep=2pt},
+    ty/.style={font=\scriptsize\ttfamily, text=black!60},
+    lab/.style={font=\scriptsize, align=center},
+    lane/.style={fill=gray!10, rounded corners=4pt},
+    title/.style={font=\bfseries\small, text=blue!55!black}
+  ]
+  \fill[lane] (-1.35,-2.75) rectangle (4.95,1.15);
+  \fill[lane] (5.85,-2.75) rectangle (8.55,1.15);
+  \fill[lane] (9.45,-2.75) rectangle (12.15,1.15);
+  \node[title] at (1.8,0.88) {Rocq};
+  \node[title] at (7.2,0.88) {ELPI};
+  \node[title] at (10.8,0.88) {OCaml};
+
+  \node[box] (t) at (0,0) {$\dfrac{\pi}{\pi^2+\pi^2}$\\[5pt]{\scriptsize term}};
+  \node[box] (b) at (3.6,0) {$N=X_0$\\$D=2X_0^2$\\[-1pt]{\scriptsize\texttt{Pol}}};
+  \node[box] (c) at (7.2,0) {$N$, $D$\\[-1pt]{\scriptsize\texttt{polyT}}};
+  \node[box] (d) at (10.8,0) {$N$, $D$\\[-1pt]{\scriptsize\texttt{poly}}};
+  \node[box] (d2) at (10.8,-1.95) {$m=2$, $\nu=1$,\\$\delta=\gamma=2X_0$};
+  \node[box] (e) at (7.2,-1.95) {$m,\nu,\delta,\gamma$\\[-1pt]{\scriptsize\texttt{polyT}}};
+  \node[box] (f) at (3.6,-1.95) {$m,\nu,\delta,\gamma$\\[-1pt]{\scriptsize\texttt{Pol}}};
+  \node[box] (g) at (0,-1.95) {$\dfrac{1}{2\pi}$ and\\side goals};
+
+  \draw[->] (t) -- node[lab, above] {reify,\\norm} (b);
+  \draw[->] (b) -- node[lab, above] {encode} (c);
+  \draw[->] (c) -- (d);
+  \draw[->] (d) -- node[lab, right] {gcd} (d2);
+  \draw[->] (d2) -- (e);
+  \draw[->] (e) -- node[lab, above] {decode,\\norm} (f);
+  \draw[->] (f) -- node[lab, above] {rewrite} (g);
+\end{tikzpicture}
+\caption{The running example processed by \texttt{field\_simplify'}: the
+  upper row goes from Rocq to the oracle, the lower row comes back. Each box gives the data and its type; the
+  conversions between ELPI and OCaml are generated automatically.}
+\label{fig:pipeline}
+\end{figure}
+
+ELPI is a Prolog-like language for term manipulation
+\cite{DBLP:conf/lpar/DunchevGCT15}. In the Rocq--ELPI plugin
+\cite{DBLP:conf/itp/Tassi19}\TODO{check citation: [Tas19] is about deriving
+  equality tests, while the previous text described it as work on implementing
+  type theory in higher-order constraint logic programming}, Rocq terms are
+ELPI data, which ELPI programs can inspect and build, and ELPI programs can be
+called as tactics from Ltac.
+
+\paragraph{Why ELPI?}
+The reification itself does not go through ELPI: it is still performed by
+the existing code of \texttt{field\_simplify}. We use ELPI for two other
+tasks. The first one is to translate the normalized polynomials, which are
+Rocq terms, into OCaml data and back. ELPI's foreign-function interface
+connects ELPI data types and predicates to OCaml data types and functions
+through a few declarations (Section~\ref{sec:bridge}), and patterns on Rocq
+terms are written directly in Rocq syntax. As a result, the OCaml part of
+our development only contains the oracle and about 50 lines of
+declarations, which use ELPI's interface and none of Rocq's. The second task
+is to collect the arguments of function applications at any depth in the
+goal (Section~\ref{sec:deep}), a short recursive program on Rocq terms.
+Writing the same code as an OCaml plugin, as \texttt{ring} and
+\texttt{field} are, would require working with Rocq's internal
+representation of terms and registering the tactics with Rocq, which we
+expect to be longer \TODO{check}.
+
+\subsection{Changes to the standard library}\label{sec:setup}
 To work at an early experimental stage, we chose a design that re-uses as
 much as possible the current implementation of the \texttt{ring}-like
-tactics but avoids modifying
-any part of the Rocq main program.  As a result, our experiment
-currently works with an unmodified version of the \texttt{rocq-core}
-package, but a modified version of the \texttt{rocq-stdlib} package.
+tactics but avoids modifying any part of the Rocq main program. As a
+result, our experiment currently works with an unmodified version of the
+\texttt{rocq-core} package, but a modified version of the
+\texttt{rocq-stdlib} package.
 
-The code in \texttt{rocq-core} assumes that all behavior of the \texttt{ring}-like tactics is governed by 4 lemmas, each of which is an
-instantiation of a generic lemma parameterized by arbitrary ring or
-field structures.  In our case, we need to use the extra lemma presented in
-Section~\ref{sec:extension-lemma} that
-accounts for the possibility of calling an oracle after the
-reification step.  We added such a lemma in the \texttt{rocq-stdlib}
-package, under the name \texttt{Field\_rw\_pow\_correct\_w\_gcd}, its
-statement is a modification of the existing \texttt{Field\_rw\_pow\_correct}, which is used by the existing
-\texttt{field\_simplify} tactic.
+The code in \texttt{rocq-core} assumes that all behavior of the
+\texttt{ring}-like tactics is governed by 4 lemmas, each of which is an
+instantiation of a generic lemma parameterized by arbitrary ring or field
+structures. We added to \texttt{rocq-stdlib} the extended theorem of
+Section~\ref{sec:extension-lemma}, under the name
+\texttt{Field\_rw\_pow\_correct\_w\_gcd}; its statement is a modification of
+the existing \texttt{Field\_rw\_pow\_correct}, which is used by
+\texttt{field\_simplify}. We also added variants of the tactics that
+implement \texttt{field\_simplify}, which take as arguments the lemma to use
+and a \emph{finishing tactic}, called on each expression to simplify with the
+corresponding instance of the lemma. The existing tactics are unchanged. The
+finishing tactic, which calls the oracle (Section~\ref{sec:finisher}), is
+kept in a separate package, so that we rarely have to recompile
+\texttt{rocq-stdlib}.
 
-We then created tactics to harness the extra lemma and the oracle.
-Ultimately all these tactics should belong in the \texttt{rocq-stdlib}
-package, but since recompiling the \texttt{stdlib} package takes about 50
-seconds on our computers, we chose to only include in \texttt{
-  rocq-stdlib} the most stable part of this harness
-and to keep the part that was most unstable in a separate package.  As
-a result, we only have to recompile \texttt{stdlib} on rare occasions,
-and compiling the separate package between modifications and tests
-only takes a fraction of a second.
-
-We call the tactic that is in a separate package the finishing tactic.
-This tactic is passed as argument to all the new tactics we added to
-the \texttt{rocq-stdlib} package under the name \texttt{finish\_tac}.
-
-Four of the new tactics are variations of \texttt{field\_simplify},
-\texttt{Field\_simplify}, \break \texttt{Field\_simplify\_gen}, \texttt{
-  Field\_norm\_gen}, and they are named by adding the \texttt{\_gcd}
-suffix to the name.  Two of the new tactics are variations of
-\texttt{ApplyLemmaThen}, \texttt{ApplyLemmaThenAndCont} which
-are drawn from the \texttt{ring\_simplify} tactic implementation, but we
-preferred renaming them as \texttt{rewrites} and \texttt{one\_of\_rewrites}.
-
-In practice, the only change implemented by these variations is to
-make it possible to choose the lemma that is being used in the proof,
-and to call the finishing tactic for each of the rewrites performed by
-\texttt{one\_of\_rewrites}.
-
-Our current implementation can be adapted statically to any field structure,
-and we specialized it to the field structure of the type \texttt{R} of real
-numbers.  The usual behavior of \texttt{field\_simplify} which adapts
-dynamically to the field structure determined by the type of formulas found
-as argument is not available, as this would require modifying the
+Our implementation can be adapted statically to any field structure, and we
+specialized it to the type \texttt{R} of real numbers. The usual behavior of
+\texttt{field\_simplify}, which adapts dynamically to the field structure of
+its arguments, is not available, as this would require modifying the
 \texttt{rocq-core} package.
-\subsection{Polynomial representations}
 
-We need data representing polynomials to be transferred from Rocq to the OCaml (the oracle's implementation language) and back.  Writing directly a converter between these two worlds is difficult, and we preferred to use some ELPI capabilities as a broker.
+\subsection{ELPI as the bridge}\label{sec:bridge}
+Rocq uses two types to represent ring expressions: \texttt{PExpr}, where the
+constructors describe directly the operations of addition, multiplication,
+and so on, and \texttt{Pol}, where constructors describe the structure of
+polynomials in normal form. The function \texttt{norm} of
+Section~\ref{sec:oracle} produces objects of type \texttt{Pol}. The oracle
+works on the OCaml type \texttt{poly} of Section~\ref{sec:oracle-impl}. We
+defined in ELPI a type \texttt{polyT}, an exact mirror of \texttt{poly}, and
+an ELPI function \texttt{pol\_encode} that converts a Rocq term of type
+\texttt{Pol} into a value of type \texttt{polyT}.
 
-We defined in \texttt{ELPI} a datatype called \texttt{polyT} which is an exact mirror
-of the datatype \texttt{poly} that we use in the OCaml implementation of the
-oracle.  ELPI also provides an easy way to write foreign function calls, so
-that we have an easy way to transfer data of type \texttt{polyT} to data of type \texttt{poly} in the oracle and call the main function of the oracle on this data.  This foreign function interface is described in more detail in Section~\ref{sec:foreign-declaration}.
-
-Rocq uses two types to represent ring expressions: \texttt{PExpr} where the
-constructors describe directly the operation of addition, multiplication, and
-so on, and \texttt{Pol} where constructors describe the structure of polynomials
-in normal form.  The function \texttt{norm} mentioned in
-Section~\ref{sec:extension-lemma} actually produces objects of type \texttt{Pol}.
-
-The ELPI language provides powerful inspection mechanisms and interfaces
-to Rocq, so that it is easy to write functions converting Rocq data into ELPI
-data.  In the present case, we wrote an ELPI function called
-\texttt{pol\_encode} converting a polynomial
-of type \texttt{Pol} (in Rocq) to values of type \texttt{polyT} (in ELPI).
-
-For example, the polynomial
-\[
-  X_1+X_1^2
-\]
-can be represented in \texttt{PExpr} as
-\[
-  \texttt{PEadd (PEX 1) (PEmul (PEX 1) (PEX 1))}.
-\]
-The function \texttt{norm} converts this expression into its canonical
-\texttt{Pol} representation, passing this value to \texttt{pol\_encode} then
-produces the following result
-encoded as
-\[
-  \texttt{add (var 1) (mul (var 1) (var 1))}.
-\]
-
-\subsection{ELPI as the bridge}
-The various data transformations that occur when calling the oracle (in OCaml)
-are summarized in the following diagram.  Each box describes a different
-programming language.
-
-\noindent
-\begin{tikzpicture}[
-    >=Stealth,
-    stage/.style={
-        draw,
-        line width=0.8pt,
-        minimum height=3.6cm,
-        align=center
-    },
-    flow/.style={->, line width=0.8pt},
-    label/.style={font=\small},
-    stagetitle/.style={
-    font=\bfseries\small,
-    text=blue!55!black
-}
-]
-
-\node[stage, minimum width=3.0cm] (rocq) {};
-\node[anchor=north west, stagetitle] at ([xshift=2mm,yshift=-2mm]rocq.north west)
-    {Rocq};
-
-\node[stage, right=0.65cm of rocq,
-      minimum width=3.0cm] (elpi1) {};
-\node[anchor=north west, stagetitle] at ([xshift=2mm,yshift=-2mm]elpi1.north west)
-    {Elpi};
-
-\node[stage, right=0.5cm of elpi1,
-      minimum width=2.1cm] (ocaml) {};
-\node[anchor=north west, stagetitle] at ([xshift=2mm,yshift=-2mm]ocaml.north west)
-    {OCaml};
-
-\node[stage, right=0.5cm of ocaml,
-      minimum width=3.0cm] (elpi2) {};
-\node[anchor=north west, stagetitle] at ([xshift=2mm,yshift=-2mm]elpi2.north west)
-    {Elpi};
-
-\node (expr) at ([xshift=-0.9cm]rocq.center)
-    {$\texttt{PExpr}$};
-
-\node (pol) at ([xshift=1.1cm]rocq.center)
-    {$\texttt{Pol}$};
-
-\draw[flow] (expr) -- node[above,label] {\texttt{norm}} (pol);
-
-\node (polyT1) at ([xshift=0.5cm]elpi1.center)
-    {$\texttt{polyT}$};
-
-\draw[flow] (pol.east) --
-    node[above,label, pos=0.8] {\texttt{pol\_encode}}
-    ([xshift=0cm]polyT1.west |- pol.east);
-
-\node (poly)at (ocaml.center) {\texttt{poly}};
-
-\draw[flow] (polyT1.east) --
-    ( poly.west);
-
-\node (polyT2) at ([xshift=-0.8cm]elpi2.center) {\texttt{polyT}};
-
-\draw[flow] (poly.east) -- (polyT2.west);
-
-\node[stage, minimum width=3.0cm, right=0.65cm of elpi2,] (rocq2) {};
-\node[anchor=north west, stagetitle] at ([xshift=2mm,yshift=-2mm]rocq2.north west)
-    {Rocq};
-
-\node (expr2) at ([xshift=-0.9cm]rocq2.center)
-    {$\texttt{PExpr}$};
-
-\node (pol2) at ([xshift=1.1cm]rocq2.center)
-    {$\texttt{Pol}$};
-  \draw[flow] (polyT2.east) --
-    node[above,label, pos=0.35] {\texttt{pe\_decode}}
-    ([xshift=0cm]expr2.west |- polyT2.east);
-\draw[flow] (expr2) -- node[above,label] {\texttt{norm}} (pol2);
-
-\end{tikzpicture}
-ELPI is a Prolog-like language for term manipulation
-\cite{DBLP:conf/lpar/DunchevGCT15}. The integration of ELPI with Rocq builds on work on implementing
-type theory in higher-order constraint logic programming
-\cite{DBLP:conf/itp/Tassi19}. Its foreign-function interface is implemented in OCaml and connects ELPI to OCaml code loaded by the Rocq plugin.
-
-To establish the correspondence between the type \texttt{polyT} (in ELPI) and the type \texttt{poly} (in OCaml) we only need to write some systematic code
-that makes it explicit that some symbols in ELPI are connected to some
-constructors in OCaml, for instance \texttt{add} symbol in ELPI is connected to
-the \texttt{Add} constructor in OCaml, the types of both its arguments are
-the same as the type produced by \texttt{add}, and pattern matching on a term
-with the \texttt{Add} constructor is the same as inspecting the subterms of
-a \texttt{add} term.  This correspondence is expressed by the following piece of
-code (looking only at the description for \texttt{add}).
-\label{sec:foreign-declaration}
+The correspondence between \texttt{polyT} and \texttt{poly} is declared to the
+foreign-function interface one constructor at a time. For instance, the
+following declaration connects the \texttt{add} symbol of ELPI to the
+\texttt{Add} constructor of OCaml.
 \begin{lstlisting}[language=ML]
 K("add", "binary addition", S(S(N)),
   B (fun x y -> Add (x, y)),
   M (fun ~ok ~ko t ->
     match t with Add (x, y) -> ok x y | _ -> ko ()))
 \end{lstlisting}
-Here the \texttt{K} expresses that we are describing a constructor correspondence.
-The text \texttt{S (S (N))} expresses that \texttt{add} has two arguments, both of which are in the type currently being described.  Line 2 shows how to build a term
-in OCaml corresponding to a term in ELPI whose head symbol is \texttt{add}.  This
-line is especially useful when translating terms from ELPI to OCaml.
-Conversely, lines 3 and 4 describe how to convert data from OCaml to ELPI.
-
-This description for \texttt{add} is combined with descriptions for \texttt{mul},
-\texttt{var} (for variables), and \texttt{pcst} (for constants) in a declaration
-whose processing generates at the same time type declarations to be loaded
-in ELPI and OCaml code that will perform the conversions when needed.
-
-Similarly, the oracle's main function must be exposed as an
-ELPI function.  In OCaml, this function is provided with type:
+The call to \texttt{K} declares a constructor, with its name and a
+documentation string. Its third argument lists the arguments of the
+constructor: \texttt{S} stands for an argument whose type is the type being
+declared, here \texttt{polyT}, and \texttt{N} ends the list, so that
+\texttt{S(S(N))} declares two arguments of type \texttt{polyT}. Line~2 builds
+the OCaml value corresponding to an ELPI term whose head symbol is
+\texttt{add}. Lines~3--4 are used in the other direction: they recognize an
+OCaml value built with \texttt{Add} and give its two subterms. The
+constructors \texttt{mul}, \texttt{var}, and \texttt{pcst} are declared in the
+same way. The oracle's main function,
 \begin{center}
-  \texttt{Gcd.poly\_gcd : poly -> poly -> (int * poly * poly * poly)}.
+  \texttt{Gcd.poly\_gcd : poly -> poly -> int * poly * poly * poly},
 \end{center}
-The foreign function interface lets us declare a predicate \texttt{gcd\_poly} in
-ELPI, where different parts of the result appear as different arguments of
-the predicate.
+is declared as an ELPI predicate \texttt{gcd\_poly}, whose two inputs are $N$
+and $D$ and whose four outputs are $m$, $\gamma$, $\nu$, and $\delta$. From
+these declarations, the interface generates the ELPI type declarations and
+the OCaml conversion code, so that a call to \texttt{gcd\_poly} in ELPI calls
+\texttt{Gcd.poly\_gcd} on the corresponding OCaml values and converts the
+results back to \texttt{polyT}.
 
-When processing the declaration of \texttt{polyT} and \texttt{gcd\_poly}, the
-foreign function tool produces the following declarations to be loaded
-in ELPI.
-\begin{lstlisting}
-external symbol pcst : int -> polyT = "1".  % constant polynomial
-external symbol var : int -> polyT = "1".  % indexed variable
-external symbol add : polyT -> polyT -> polyT = "1".  % binary addition
-external symbol mul : polyT -> polyT -> polyT = "1".  % binary multiplication
+In the other direction, the results are translated into terms of type
+\texttt{PExpr}, which is easy because \texttt{polyT} is isomorphic to a
+sub-language of \texttt{PExpr}, and the Rocq function \texttt{norm} is
+computed on them to obtain terms of type \texttt{Pol}. All of this is
+packaged as an ELPI tactic \texttt{factorize\_by\_gcd}: in Ltac,
+\texttt{elpi factorize\_by\_gcd N D} produces the Rocq term
+$(m,(\nu,(\delta,\gamma)))$.
 
-% [gcd_poly p1 p2 factor gcd p1_div p2_div] gcd is the greatest common
-% divisor of polynomials p1 and p2, up to an integer factor 
-%  p1_div is (factor * p1)/gcd, p2_div is (factor * p2)/gcd
-external func gcd_poly polyT, polyT -> int, polyT, polyT, polyT.
-\end{lstlisting}
-It also produces some OCaml code that can be loaded in Rocq at the same time
-as the oracle implementation.  With all this, any call to the ELPI
-function \texttt{gcd\_poly} with two inputs of type \texttt{polyT} triggers
-a call to \texttt{Gcd.poly\_gcd} in OCaml, with the two corresponding inputs
-of type \texttt{poly}.  The results of this execution are then converted back
-to type \texttt{polyT}.
-
-The main justification theorem requires the various polynomials to be in
-type \texttt{Pol}, but the ELPI function \texttt{gcd\_poly} returns values in
-type \texttt{polyT}.  The easiest way to meet this requirement is to translate each term of type \texttt{polyT} into the corresponding term of type \texttt{PExpr}.  This
-is easy because the type \texttt{polyT} is isomorphic to a sub-language of
-\texttt{PExpr}.  The value of type \texttt{Pol} can then be obtained by calling
-again the \texttt{norm} function.
-
-The function \texttt{gcd\_poly} has inputs and outputs in types \texttt{polyT} and
-\texttt{int}.  In the end we wrap this function into an ELPI function that takes
-as inputs terms of the Rocq language, representing these polynomials and
-numbers.  This is done with the following fragments of code:
-
-\begin{lstlisting}
-func pol_decode polyT -> term.
-pol_decode PolyT_a Result :-
-  pe_decode PolyT_a Pe_a,
-  coq.reduction.vm.norm {{norm lp:Pe_a}} {{Pol Z}} Result.
-
-func gcd_and_factors term, term -> term, term, term, term.
-gcd_and_factors N D Ne De Gcd MZ :-
-  pol_encode N Nx, pol_encode D Dx,
-  gcd_poly Nx Dx M G N' D',
-  pol_decode N' Ne, pol_decode D' De,
-  pol_decode G Gcd, z_decode M MZ.
-\end{lstlisting}
-Note that in this code fragment, line 4 corresponds to the execution
-of the function \texttt{norm}, which is actually written in the Gallina
-language of the Rocq prover.
-
-In turn, the computation can be made available to the \texttt{Ltac}
-language in which
-the \texttt{ring}-like tactics have been programmed.
-\begin{lstlisting}
-Elpi Tactic factorize_by_gcd.
-Elpi Accumulate Plugin "ext.elpi".
-Elpi Accumulate File encode.
-Elpi Accumulate lp:{{
-
-solve (goal _ _ _ _ [trm N, trm D] as G) GL :-
-  gcd_and_factors N D N' D' Gcd LCM,
-  (refine {{(lp:LCM, (lp:N', (lp:D', lp:Gcd)))}} G GL).
-}}.
-\end{lstlisting}
-This describes how a piece of ELPI code can be viewed in Ltac as a Ltac function
-that returns a value (in this case a Rocq quadruplet).  To call this function,
-it will be necessary to write \texttt{elpi factorize\_by\_gcd N D}.
-
-\subsection{Combining the oracle with the extended theorem}
-We can now come back closer to the Rocq prover, where we only need to
-finish programming our Ltac tactic that uses the result of the oracle in
-combination with the extended theorem \texttt{Field\_rw\_pow\_correct\_w\_gcd}
-(also described in Section~\ref{sec:extension-lemma}).
-The main code is in Ltac, but the call to the oracle relies on a function
-that was written in
-ELPI.
-
-For each of the formulas that we want to process with \texttt{field\_simplify},
-the formula has already been reified, the numerator and denominator
-have already been normalized (as ring formulas), and the theorem has already
-been instantiated with this reified formula.  The tactic
-\texttt{fraction\_finisher} is then called with the initial formula
-(in variable \texttt{Term}), the instantiated theorem (in variable \texttt{hyp}),
-the denominator (in variable \texttt{D}) and the numerator (in variable \texttt{N}).
-The tactic performs the following actions:
+\subsection{The finishing tactic}\label{sec:finisher}
+For each expression to simplify, the tactics added to \texttt{rocq-stdlib}
+reify it, normalize its numerator and denominator, and instantiate the
+theorem of Section~\ref{sec:extension-lemma} except for its variables $m$,
+$\nu$, $\delta$, and $\gamma$. They then call the finishing tactic
+\texttt{fraction\_finisher} with the initial expression (variable
+\texttt{Term}), the partially instantiated theorem (\texttt{hyp}), and the
+normalized denominator and numerator (\texttt{D} and \texttt{N}).
 \begin{lstlisting}
 Ltac fraction_finisher Term hyp D N :=
 let hyp2 := fresh "rew_l2" in
@@ -744,67 +613,111 @@ change t with Term in hyp2;
   [reduce_Pphi_pow | easy| easy | easy| reduce_PCond]
 end.
 \end{lstlisting}
-At line 4, the oracle is called and the result stored in variable
-\texttt{res}.  In lines 5 to 8 the various parts are retrieved, and at
-line 9, the theorem is further instantiated with these parts.
+On the running example, \texttt{Term} is $\pi/(\pi^2+\pi^2)$, \texttt{N} is
+$X_0$, and \texttt{D} is $2X_0^2$. Lines~3--4 call the oracle, lines~5--8 extract
+the four parts of its answer, $m=2$, $\nu=1$, $\delta=2X_0$, and
+$\gamma=2X_0$, and line~9 completes the instantiation of the theorem. The
+resulting hypothesis \texttt{hyp2} has four premises, and its conclusion is
+the equality $\operatorname{FEeval}(l,e)=\varphi_l(\nu)/\varphi_l(\delta)$
+(line~11). Its left-hand side is convertible to \texttt{Term}, since the
+reification is correct, but \texttt{rewrite} only finds syntactic
+occurrences: line~12 replaces it with \texttt{Term}, and line~13 rewrites the
+goal with \texttt{hyp2}. This produces five goals, handled in order by
+line~14:
+\begin{enumerate}
+\item the goal itself, where \texttt{Term} is replaced by
+  $\varphi_l(1)/\varphi_l(2X_0)$; \texttt{reduce\_Pphi\_pow} computes
+  $\varphi_l$, which gives $\log(1/(2\pi))=\log(1/(2\pi))$;
+\item $m\neq 0$, here $2\neq0$;
+\item the identity $mN=\nu\gamma$, here $2X_0=1\times 2X_0$, stated as a
+  boolean equality test between polynomials;
+\item the identity $mD=\delta\gamma$, here $2\times 2X_0^2=2X_0\times 2X_0$,
+  stated in the same way;
+\item the non-zero conditions collected by $\operatorname{Fnorm}$, here
+  $\pi^2+\pi^2\neq0$, which \texttt{reduce\_PCond} turns into ordinary Rocq
+  statements.
+\end{enumerate}
+Goals 2 to 4 do not mention the atoms: they are statements about an integer
+and about polynomials with integer coefficients, and goals 3 and 4 compute to
+\texttt{true = true} when the oracle's answer is correct. The tactic
+\texttt{easy} then proves the three of them. If the answer is wrong, one of
+these goals is false, \texttt{easy} fails, and the expression is left
+unchanged. The
+last goal depends on the atoms, here $\pi$, and is left to the user, as with
+\texttt{field\_simplify}.
 
-After this instantiation the theorem statement
-has the shape of an equality that is
-valid solely under 4 assumptions (this is checked on lines 10-11).  The first
-assumption is that the
-number \(m\) is non-zero.  The next two assumptions are the factorization
-identities, the last assumption is the collection of non-zero conditions
-that was collected at the time of reification.
+The finishing tactic is written in Ltac rather than ELPI because it is called
+by the Ltac code of the tactics added to \texttt{rocq-stdlib}, and works on
+the hypotheses and terms that this code provides; only the call to the
+oracle, which needs to inspect polynomials, is written in ELPI \TODO{check}.
 
-On line 12, we change the left-hand side
-of the equality with the initial formula, because it is convertible
-when reification is correct, then we rewrite with this conditional
-equality, thus obtaining 5 goals.  The first one is where we performed
-the rewriting operation, in this goal all polynomial normalization operations
-should be performed (tactic \texttt{reduce\_Pphi\_pow} on line 14).  The next
-three goals
-should be trivially provable if the oracle performed its job correctly, hence
-the three calls to the tactic \texttt{easy} on line 14.  We have no way to make
-sure that the last goal can be proved automatically, but the formula
-should be cleaned up so all functions coming from the \texttt{field}
-infrastructure are reduced (tactic \texttt{reduce\_PCond} on line 14).
+The tactic \texttt{field\_simplify'} is the variant of \texttt{field\_simplify}
+that uses the new theorem and this finishing tactic. We did not prove it, and this is not required to guarantee
+the validity of the \texttt{field\_simplify'} tactic, but we believe that this
+tactic essentially performs field normalization, while the original
+\texttt{field\_simplify} tactic does not.
 
-We defined a new tactic named \texttt{field\_simplify'} that integrates this
-gcd computation.  We did not prove it, and this is not required to guarantee
-the validity of the \texttt{field\_simplify'} tactic, but we believe that
-this tactic essentially performs field normalization, while the original
-\texttt{field\_simplify} tactic was not.
-
-\subsection{A few examples}
-
-Given a goal statement of the following form, 
-\begin{lstlisting}
-cos (2 * PI / 4) = cos (3 * PI / 6)
+\subsection{Examples}\label{sec:examples}
+On the running example, \texttt{field\_simplify} and
+\texttt{field\_simplify'}, applied to the two arguments of $\log$
+(\texttt{ln} in Rocq), produce respectively the following goals:
+\begin{lstlisting}[numbers=none]
+ln (PI / (2 * PI ^ 2)) = ln (1 / (2 * PI))
+ln (1 / (2 * PI)) = ln (1 / (2 * PI))
 \end{lstlisting}
-The previous tactic \texttt{field\_simplify (2 * PI / 4)} does not change
-the goal.  On the other hand, our new tactic
-\texttt{field\_simplify' (2 * PI / 4)} does replace \texttt{(2 * PI / 4)}
-with \texttt{(PI / 2)}.
+The second goal is proved by \texttt{reflexivity}. Both tactics also produce
+side goals: $\pi\neq0$ and $\pi^2+\pi^2\neq0$ for the first one, $2\pi\neq0$
+and $\pi^2+\pi^2\neq0$ for the second one.
 
-\subsection{Integrating in a deep behavior}
+On the second example of Section~\ref{sec:oracle}, \texttt{field\_simplify}
+does nothing. On the goal
+\begin{lstlisting}[numbers=none]
+cos ((4 * x ^ 2 - 1) / (2 * x ^ 2 + 5 * x + 2)) =
+cos ((2 * x - 1) / (x + 2))
+\end{lstlisting}
+this tactic, applied to the two arguments of \texttt{cos}, leaves the goal
+unchanged, because both numerators and both denominators are
+already in normal form, while \texttt{field\_simplify'} produces
+\begin{lstlisting}[numbers=none]
+cos ((2 * x - 1) / (x + 2)) = cos ((2 * x - 1) / (x + 2))
+\end{lstlisting}
+Both tactics produce the side goals $x+2\neq0$ and $2x^2+5x+2\neq0$.
+
+\subsection{Deep tactics}\label{sec:deep}
 As a final result, we wish to have a simple tactic with no arguments that
-solves the goals presented in our motivation.  We implemented such a tactic
-by collecting all formulas that could potentially be improved using
-\texttt{field\_simplify'} and repeating the process until the main goal
-stabilizes. This is essentially the same computation as described in
-Section~\ref{sec:deep-ring}.
+solves the goals presented in our motivation. The tactic
+\texttt{deep\_field}\footnote{In our development, the iterating ring tactic
+  is called \texttt{deep\_ring'}, and \texttt{deep\_ring} performs a single
+  round. The tactic \texttt{deep\_field} performs a single round, and the
+  loop is \texttt{repeat (elpi field\_progress)}. The measurements of
+  Section~\ref{sec:evaluation} use a single round.
+  \TODO{check names}} collects the two sides of the equality and the
+arguments of all function applications that are not field operations, at
+any depth, and calls \texttt{field\_simplify'} on all of them at once, as
+\texttt{deep\_ring} does with \texttt{ring\_simplify}
+(Section~\ref{sec:deep-ring}). The two tactics share the code that collects
+the arguments; only the list of operations of the ring or field language
+differs. The prefix \texttt{deep} expresses that normalization occurs even
+if the processed formulas are buried deeply inside arguments of functions
+outside the corresponding languages.
 
-We share code between \texttt{deep\_ring} and \texttt{deep\_field}.  The prefix
-\texttt{deep} is here to express that ring or field normalization will occur, even
-if the processed formulas are buried deeply inside arguments of functions outside
-the corresponding languages.
+This step is repeated, because simplifying an argument can make two atoms
+equal, and thus make further simplification possible in the enclosing
+expression. The loop stops when the main goal no longer changes. Side goals
+are excluded from this comparison, because each round adds new ones. We have
+no proof that the loop terminates.
 
-The first stage is to collect all subformulas that are potential arguments
-to \texttt{ring\_simplify} or \texttt{field\_simplify'}, and then call the simplify
-tactics on these arguments.  After the first round, more normalization may
-become apparent, and the process should be repeated until the formulas
-stabilize.
-\section{Quantitative evaluation}
+To summarize, our development provides:
+\begin{itemize}
+\item new in \texttt{rocq-stdlib}: the theorem of
+  Section~\ref{sec:extension-lemma} and variants of the tactics that
+  implement \texttt{field\_simplify}, the existing tactics being unchanged;
+\item an improved version of an existing tactic: \texttt{field\_simplify'},
+  which also removes the common factors of numerators and denominators;
+\item new tactics: \texttt{deep\_ring} and \texttt{deep\_field}, which
+  normalize ring and field expressions at any depth.
+\end{itemize}
+\section{Quantitative evaluation}\label{sec:evaluation}
 
 To evaluate the computational cost of the approach, we consider a
 family of increasingly nested expressions defined by the following

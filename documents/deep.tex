@@ -61,7 +61,6 @@ For ring expressions, the existing \texttt{ring\_simplify} tactic can be used to
 However, the analogous approach does not directly extend to field expressions: on our example, \texttt{field\_simplify} turns the left-hand argument into $\pi/(2\pi^2)$, which is still syntactically different from $1/(2\pi)$ (Section~\ref{sec:field-limits}). This raises the question of how to obtain a suitable representation of field expressions when they occur inside functions that the field normalizer does not handle. Our answer is to remove the common polynomial factors of numerators and denominators, computed by an external program and checked by Rocq, and to apply this normalization to the arguments of function applications, at any depth.
 
 \paragraph{Why not \texttt{f\_equal}?}
-\TODO{check this paragraph}
 One may wonder why it does not suffice to apply the congruence tactic \texttt{f\_equal}, which reduces $\log(a)=\log(b)$ to $a=b$, and then to call \texttt{field}. On our running example, this works: \texttt{f\_equal} produces $\pi/(\pi^2+\pi^2)=1/(2\pi)$, which \texttt{field} proves under the non-zero conditions. However, \texttt{f\_equal} is only useful when both sides already have the same structure down to the places where they differ, and it does not know where to stop: applied once more, to the equality of fractions above, it produces the false goals $\pi=1$ and $\pi^2+\pi^2=2\pi$. Moreover, when function applications sit inside ring or field expressions whose terms are ordered or grouped differently, the structures of the two sides do not match until the enclosing expressions have been normalized. Consider the following example, studied in Section~\ref{sec:deep-ring}:
 \[
   \cos(x+\cos(x+x))=\cos(\cos(2x)+(1-(1-x))).
@@ -69,8 +68,7 @@ One may wonder why it does not suffice to apply the congruence tactic \texttt{f\
 Here, \texttt{f\_equal} yields $x+\cos(x+x)=\cos(2x)+(1-(1-x))$, which \texttt{ring} cannot prove because $\cos(x+x)$ and $\cos(2x)$ are different atoms, and a second \texttt{f\_equal} yields the unprovable goals $x=\cos(2x)$ and $\cos(x+x)=1-(1-x)$. The equality only becomes provable once $x+x$ has been normalized inside the inner $\cos$, and the enclosing sum has been normalized around it. The tactics we describe normalize the two sides of the equality and the arguments of all function applications at once, and repeat this step until the goal no longer changes. On this example, the two sides become syntactically equal, so that no congruence step has to be chosen.
 
 \subsection{Problem statement}\label{sec:problem}
-\TODO{check this whole subsection}
-Let $K$ be a field ($\mathbb{R}$ in our experiments) and let $\mathcal{F}$ be a set of function symbols, such as $\log$, $\cos$, or $\sqrt{\cdot}$, that the algebraic tactics do not interpret. We consider terms built from variables, constants such as $\pi$, integer constants, the field operations $+$, $-$, $\times$, $/$, and applications $f(t_1,\ldots,t_n)$ with $f\in\mathcal{F}$. The \emph{atoms} of a term are its maximal subterms that are built neither with a field operation nor from integer constants: variables, constants such as $\pi$, and function applications. Replacing distinct atoms by distinct indeterminates $X_0,\ldots,X_k$, a term $t$ denotes a rational function $[t]\in\mathbb{Q}(X_0,\ldots,X_k)$. The \texttt{field} tactic proves $t=u$ when $[t]=[u]$, and generates the side conditions that the denominators involved are non-zero. In the running example, each side of the equality is a single atom, and the two atoms are distinct.
+Let $K$ be a field of characteristic zero ($\mathbb{R}$ in our experiments) and let $\mathcal{F}$ be a set of function symbols, such as $\log$, $\cos$, or $\sqrt{\cdot}$, that the algebraic tactics do not interpret. We consider terms built from variables, constants such as $\pi$, integer constants, the field operations $+$, $-$, $\times$, $/$, and applications $f(t_1,\ldots,t_n)$ with $f\in\mathcal{F}$. The \emph{atoms} of a term are its maximal subterms that are built neither with a field operation nor from integer constants: variables, constants such as $\pi$, and function applications. Replacing distinct atoms by distinct indeterminates $X_0,\ldots,X_k$, a term $t$ denotes a rational function $[t]\in\mathbb{Q}(X_0,\ldots,X_k)$. The \texttt{field} tactic proves $t=u$ when $[t]=[u]$, and generates the side conditions that the denominators involved are non-zero. In the running example, each side of the equality is a single atom, and the two atoms are distinct.
 
 The relation we are interested in also compares the arguments of function applications up to the field laws: let $\approx$ be the smallest congruence on terms (an equivalence relation compatible with the field operations and with the symbols of $\mathcal{F}$) such that $t\approx u$ whenever $[t]=[u]$. If $t\approx u$, then $t=u$ holds in $K$, provided the denominators that occur in $t$ and $u$ are non-zero.
 
@@ -507,8 +505,7 @@ is to collect the arguments of function applications at any depth in the
 goal (Section~\ref{sec:deep}), a short recursive program on Rocq terms.
 Writing the same code as an OCaml plugin, as \texttt{ring} and
 \texttt{field} are, would require working with Rocq's internal
-representation of terms and registering the tactics with Rocq, which we
-expect to be longer \TODO{check}.
+representation of terms and registering the tactics with Rocq, which ELPI lets us avoid.
 
 \subsection{Changes to the standard library}\label{sec:setup}
 To work at an early experimental stage, we chose a design that re-uses as
@@ -649,7 +646,7 @@ and leaves the expression unchanged. The last goal depends on the atoms, here $\
 The finishing tactic is written in Ltac rather than ELPI because it is called
 by the Ltac code of the tactics added to \texttt{rocq-stdlib}, and works on
 the hypotheses and terms that this code provides; only the call to the
-oracle, which needs to inspect polynomials, is written in ELPI \TODO{check}.
+oracle, which needs to inspect polynomials, is written in ELPI.
 
 The tactic \texttt{field\_simplify'} is the variant of \texttt{field\_simplify}
 that uses the new theorem and this finishing tactic. We did not prove it, and this is not required to guarantee
@@ -747,9 +744,8 @@ applications of $\sin$.
 The benchmark measures both the tactic execution time and the total
 wall-clock time. The former is obtained using Rocq's \texttt{Time} command,
 whereas the latter includes the overhead of processing and compiling the
-surrounding proof. The measurements were made on \TODO{CPU, RAM, Rocq
-  version}.
-
+surrounding proof. The measurements were made on a laptop with an Intel Core i7-1165G7 processor (2.80 GHz) and 64 GB of RAM, using Rocq 9.1.1 compiled 
+with OCaml 4.14.2.
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.8\textwidth]{images/benchmark.png}
